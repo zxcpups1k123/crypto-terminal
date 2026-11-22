@@ -1,0 +1,47 @@
+# Локально / в сети:      docker compose up -d --build          → http://<адрес>:8000
+# На сервере с HTTPS:     docker compose --profile https up -d --build  → https://<DOMAIN>
+# Переменные (DOMAIN, APP_BIND, APP_PORT) берутся из файла .env рядом с этим файлом.
+
+services:
+  app:
+    build: .
+    image: crypto-terminal:latest
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      FRONTEND_DIST: /app/frontend/dist
+      DB_PATH: /app/data/signals.db
+    ports:
+      # На сервере с HTTPS укажите APP_BIND=127.0.0.1, чтобы порт 8000 не был виден из интернета
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8000}:8000"
+    volumes:
+      - signals-data:/app/data
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Обратный прокси с автоматическим сертификатом Let's Encrypt
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  signals-data:
+  caddy-data:
+  caddy-config:
