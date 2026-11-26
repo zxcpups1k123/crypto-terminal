@@ -6,7 +6,7 @@ const tone: Record<Toast['tone'], string> = {
 
 export default function Toasts({ items, onClose }: { items: Toast[]; onClose: (id: number) => void }) {
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)]">
+    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)] [.fixed_&]:static [.fixed_&]:w-full [.fixed_&]:max-w-none">
       {items.map((t) => (
         <div key={t.id} className={`panel border-l-4 ${tone[t.tone]} p-3 shadow-xl`}>
           <div className="flex justify-between gap-2">

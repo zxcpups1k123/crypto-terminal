@@ -21,3 +21,6 @@ services:
         value: ""
       - key: LOG_LEVEL
         value: INFO
+      # Telegram-бот: значение вводится в панели Render (Environment), в репозиторий не попадает
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false

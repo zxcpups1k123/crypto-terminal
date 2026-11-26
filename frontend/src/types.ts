@@ -159,3 +159,45 @@ export interface Toast {
   body: string;
   tone: SignalType | 'error' | 'info';
 }
+
+// ---------- Демо-счёт (виртуальные деньги, хранится в браузере) ----------
+
+export type DemoCloseReason = 'manual' | 'sl' | 'tp' | 'liquidation';
+
+export interface DemoPosition {
+  id: string;
+  symbol: string;
+  side: Side;
+  entry: number;
+  qty: number;
+  margin: number;
+  leverage: number;
+  stopLoss: number | null;
+  takeProfit: number | null;
+  feeOpen: number;
+  openedAt: number; // мс
+  fromSignal: boolean;
+}
+
+export interface DemoTrade extends DemoPosition {
+  exit: number;
+  feeClose: number;
+  pnl: number; // чистый результат с учётом обеих комиссий
+  reason: DemoCloseReason;
+  closedAt: number;
+}
+
+export interface DemoAccount {
+  version: 1;
+  startBalance: number;
+  balance: number; // свободные средства
+  positions: DemoPosition[];
+  history: DemoTrade[];
+  lastSeen: number; // когда цены последний раз проверялись (мс)
+  createdAt: number;
+}
+
+export interface DemoEvent {
+  trade: DemoTrade;
+  offline: boolean;
+}

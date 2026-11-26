@@ -22,6 +22,9 @@ os.environ.update(
     BINANCE_WS_URL="ws://127.0.0.1:9",
     REQUEST_TIMEOUT="1",
     CORS_ORIGINS="https://allowed.example",
+    TELEGRAM_BOT_TOKEN="123:TEST",
+    TELEGRAM_API_URL="http://127.0.0.1:9",
+    PUBLIC_URL="https://signals.example.com",
 )
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -87,3 +90,16 @@ def test_ws_foreign_origin_rejected(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/ws/market", headers={"origin": "https://evil.example"}) as ws:
             ws.receive_json()
+
+
+def test_telegram_webhook_requires_secret(client):
+    from app.main import state
+    assert client.post("/api/telegram/webhook", json={"update_id": 1}).status_code == 403
+    r = client.post("/api/telegram/webhook", json={"update_id": 1},
+                    headers={"X-Telegram-Bot-Api-Secret-Token": state["bot"].secret})
+    assert r.status_code == 200
+
+
+def test_health_reports_telegram(client):
+    t = client.get("/api/health").json()["telegram"]
+    assert t["enabled"] is True and t["mode"] == "webhook"

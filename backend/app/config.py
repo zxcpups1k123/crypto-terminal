@@ -44,6 +44,19 @@ class Settings(BaseSettings):
 
     scan_cache_seconds: int = 30
 
+    # ---- Telegram (необязательно) ----
+    telegram_bot_token: str = ""           # токен от @BotFather; пусто — бот выключен
+    public_url: str = ""                   # https://ваш-сайт; на Render определяется сам (RENDER_EXTERNAL_URL)
+    render_external_url: str = ""          # задаётся Render автоматически
+    telegram_channel_id: str = ""          # необязательно: @канал, куда бот будет публиковать сигналы
+    telegram_channel_interval: str = "1h"
+    telegram_api_url: str = "https://api.telegram.org"
+    telegram_check_seconds: int = 60
+
+    @property
+    def site_url(self) -> str:
+        return (self.public_url or self.render_external_url).strip().rstrip("/")
+
     @property
     def symbol_list(self) -> list[str]:
         return [s.strip().upper() for s in self.symbols.split(",") if s.strip()]

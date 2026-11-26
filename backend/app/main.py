@@ -25,6 +25,7 @@ from .config import ALLOWED_INTERVALS, HIGHER_TIMEFRAME, settings
 from .history import SignalHistory
 from .signals import closed_candles, evaluate
 from .stream_hub import StreamClient, StreamHub
+from .telegram_bot import TelegramBot
 
 logging.basicConfig(level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("terminal")
@@ -46,9 +47,24 @@ async def lifespan(app: FastAPI):
     state["scan_locks"] = {i: asyncio.Lock() for i in ALLOWED_INTERVALS}
     state["hub"] = StreamHub(settings.binance_ws_url, settings.symbol_list, list(ALLOWED_INTERVALS))
     state["hub"].start()
+    state["bot"] = None
+    if settings.telegram_bot_token.strip():
+        site = settings.site_url
+        if site and not site.startswith("https://"):
+            log.warning("Telegram требует https-адрес для мини-приложения; PUBLIC_URL=%s — бот запущен без кнопки терминала", site)
+            site = ""
+        state["bot"] = TelegramBot(
+            settings.telegram_bot_token.strip(), site or None, settings.db_path, run_analysis, settings.symbol_list,
+            channel_id=settings.telegram_channel_id.strip() or None,
+            channel_interval=settings.telegram_channel_interval,
+            api_url=settings.telegram_api_url, check_every=settings.telegram_check_seconds,
+        )
+        asyncio.create_task(state["bot"].start())
     log.info("Сервер запущен. Фронтенд: %s", "раздаётся" if os.path.isdir(FRONTEND_DIST) else "НЕ найден (только API)")
     yield
     await state["hub"].stop()
+    if state.get("bot"):
+        await state["bot"].stop()
     await state["client"].close()
     state["history"].close()
 
@@ -59,7 +75,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_list,
-    allow_methods=["GET"],
+    allow_methods=["GET"],  # webhook Telegram приходит с сервера, CORS его не касается
     allow_headers=["*"],
 )
 
@@ -169,6 +185,11 @@ async def health():
         "binance": binance,
         "stream": {"status": hub.status, "message": hub.message, "clients": len(hub.clients)},
         "uptime_s": int(time.time() - STARTED_AT),
+        "telegram": (
+            {"enabled": True, "status": state["bot"].status, "mode": state["bot"].mode,
+             "username": state["bot"].username, "error": state["bot"].error, "subscribers": state["bot"].subs.count()}
+            if state.get("bot") else {"enabled": False}
+        ),
         "used_weight_1m": client.used_weight,
         "last_ok": client.last_ok,
         "server_time": int(time.time()),
@@ -252,6 +273,27 @@ async def history(
     sym = validate_symbol(symbol) if symbol else None
     itv = validate_interval(interval) if interval else None
     return await asyncio.to_thread(state["history"].list, sym, itv, limit)
+
+
+# ---------- Telegram ----------
+
+@app.get("/api/telegram/info")
+async def telegram_info():
+    bot = state.get("bot")
+    return {"enabled": bool(bot), "username": bot.username if bot else None}
+
+
+@app.post("/api/telegram/webhook")
+async def telegram_webhook(request: Request):
+    bot: Optional[TelegramBot] = state.get("bot")
+    if not bot or request.headers.get("x-telegram-bot-api-secret-token") != bot.secret:
+        raise HTTPException(403, "Запрещено")
+    try:
+        update = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Некорректные данные")
+    asyncio.create_task(bot.handle_update(update))  # отвечаем Telegram сразу, обработка — в фоне
+    return {"ok": True}
 
 
 # ---------- WebSocket: рыночный поток через общий хаб ----------

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import type {
   Analysis, Candle, Health, HistoryItem, Interval, KlinesResponse, ScanItem, Ticker, Toast, UserSettings,
@@ -12,7 +12,11 @@ import SignalPanel from './components/SignalPanel';
 import PositionCalculator from './components/PositionCalculator';
 import SignalHistory from './components/SignalHistory';
 import Toasts from './components/Toasts';
-import { baseAsset, fmtPct, fmtPrice } from './format';
+import DemoTradePanel from './components/DemoTradePanel';
+import DemoAccountPanel from './components/DemoAccountPanel';
+import { demoStats, useDemoAccount } from './hooks/useDemoAccount';
+import type { DemoEvent } from './types';
+import { baseAsset, fmtNum, fmtPct, fmtPrice } from './format';
 
 const INTERVALS: Interval[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
 
@@ -224,6 +228,42 @@ export default function App() {
     },
   });
 
+  // ---- Демо-счёт ----
+  const demo = useDemoAccount();
+  const prices = useMemo(() => {
+    const m: Record<string, number> = {};
+    Object.values(tickers).forEach((t) => { if (t?.price > 0) m[t.symbol] = t.price; });
+    if (live && klines?.symbol === symbol) m[symbol] = live.close;
+    return m;
+  }, [tickers, live, klines, symbol]);
+  const priceLive = stream.socket === 'open' && stream.upstream === 'connected';
+
+  const demoToast = useCallback((events: DemoEvent[]) => {
+    const reasonText = { sl: 'сработал стоп-лосс', tp: 'сработал тейк-профит', liquidation: 'ликвидация', manual: 'закрыта' } as const;
+    events.forEach(({ trade: t, offline }) => {
+      const title = `Демо: ${t.side} ${baseAsset(t.symbol)} — ${reasonText[t.reason]}`;
+      const body = `${fmtPrice(t.entry)} → ${fmtPrice(t.exit, t.entry)}, результат ${t.pnl > 0 ? '+' : ''}${fmtNum(t.pnl)} USDT` +
+        (offline ? ' (пока сайт был закрыт)' : '');
+      pushToast({ title, body, tone: t.pnl > 0 ? 'LONG' : 'SHORT' });
+      if (notifyRef.current && 'Notification' in window && Notification.permission === 'granted') {
+        try { new Notification(title, { body, tag: `demo-${t.id}` }); } catch { /* не поддерживается */ }
+      }
+    });
+  }, [pushToast]);
+
+  useEffect(() => {
+    const events = demo.checkPrices(prices);
+    if (events.length) demoToast(events);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prices]);
+
+  useEffect(() => {
+    demo.reconcileOffline((s) => api.klines(s, '1m', 1000).then((r) => r.candles)).then(demoToast).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const demoEquity = demoStats(demo.account, prices).equity;
+
   // ---- Уведомления ----
   const toggleNotifications = async () => {
     if (settings.notifications) {
@@ -329,6 +369,7 @@ export default function App() {
               show={settings.showEma}
               showLevels={settings.showLevels}
               viewKey={key}
+              demoPositions={demo.account.positions.filter((p) => p.symbol === symbol)}
             />
             {!klines && (
               <div className="absolute inset-0 flex items-center justify-center bg-bg/70 text-sm">
@@ -350,6 +391,16 @@ export default function App() {
 
         <aside className="flex flex-col gap-3 lg:col-start-3 lg:row-start-1 lg:row-span-2">
           <SignalPanel analysis={analysis} loading={analysisLoading} error={analysisError} onRetry={loadAnalysis} />
+          <DemoTradePanel
+            symbol={symbol}
+            price={prices[symbol] ?? null}
+            priceLive={priceLive}
+            balance={demo.account.balance}
+            equity={demoEquity}
+            trade={analysis?.trade ?? null}
+            onOpen={demo.open}
+            onOpened={(msg) => pushToast({ title: 'Демо-сделка открыта', body: msg, tone: 'info' })}
+          />
           <PositionCalculator
             balance={settings.balance}
             riskPct={settings.riskPct}
@@ -360,7 +411,19 @@ export default function App() {
           />
         </aside>
 
-        <div className="lg:col-start-2 lg:row-start-2 min-w-0">
+        <div className="lg:col-start-2 lg:row-start-2 min-w-0 flex flex-col gap-3">
+          <DemoAccountPanel
+            account={demo.account}
+            prices={prices}
+            onClose={(id) => {
+              const pos = demo.account.positions.find((p) => p.id === id);
+              const t = pos ? demo.close(id, prices[pos.symbol]) : null;
+              if (t) demoToast([{ trade: t, offline: false }]);
+            }}
+            onEditLevels={demo.updateLevels}
+            onReset={(start) => { demo.reset(start); pushToast({ title: 'Демо-счёт сброшен', body: `Новый баланс: ${fmtNum(start)} USDT`, tone: 'info' }); }}
+            onSelect={(s) => update({ symbol: s })}
+          />
           <SignalHistory
             items={history}
             error={historyError}

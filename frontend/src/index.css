@@ -21,3 +21,8 @@ body {
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: #232a34; border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+/* панели десктопа внутри мобильного приложения — в стиле стеклянных карточек */
+.dark-panels .panel { @apply rounded-3xl bg-white/[0.04] border-white/10; }

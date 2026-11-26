@@ -44,8 +44,8 @@ export const api = {
   health: () => getJson<Health>('/api/health'),
   symbols: () => getJson<{ symbols: string[]; intervals: Interval[] }>('/api/symbols'),
   tickers: () => getJson<Ticker[]>('/api/tickers'),
-  klines: (symbol: string, interval: Interval) =>
-    getJson<KlinesResponse>(`/api/klines?${q({ symbol, interval, limit: 500 })}`),
+  klines: (symbol: string, interval: Interval, limit = 500) =>
+    getJson<KlinesResponse>(`/api/klines?${q({ symbol, interval, limit })}`),
   analysis: (symbol: string, interval: Interval) => getJson<Analysis>(`/api/analysis?${q({ symbol, interval })}`),
   scan: (interval: Interval) => getJson<ScanResponse>(`/api/scan?${q({ interval })}`, 30000),
   history: (symbol?: string, interval?: Interval, limit = 100) =>

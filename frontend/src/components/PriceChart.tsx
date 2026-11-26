@@ -11,7 +11,8 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import type { Analysis, Candle, KlinesResponse, Nullable, UserSettings } from '../types';
+import type { Analysis, Candle, DemoPosition, KlinesResponse, Nullable, UserSettings } from '../types';
+import { liquidationPrice } from '../hooks/useDemoAccount';
 import { pricePrecision } from '../format';
 
 const COLORS = { up: '#16c784', down: '#ea3943', ema20: '#f0b90b', ema50: '#3b82f6', ema200: '#c084fc' };
@@ -49,9 +50,10 @@ interface Props {
   show: UserSettings['showEma'];
   showLevels: boolean;
   viewKey: string;
+  demoPositions?: DemoPosition[];
 }
 
-export default function PriceChart({ data, live, analysis, show, showLevels, viewKey }: Props) {
+export default function PriceChart({ data, live, analysis, show, showLevels, viewKey, demoPositions = [] }: Props) {
   const mainRef = useRef<HTMLDivElement>(null);
   const rsiRef = useRef<HTMLDivElement>(null);
   const macdRef = useRef<HTMLDivElement>(null);
@@ -68,6 +70,7 @@ export default function PriceChart({ data, live, analysis, show, showLevels, vie
     macdHist?: ISeriesApi<'Histogram'>;
   }>({});
   const priceLines = useRef<IPriceLine[]>([]);
+  const demoLines = useRef<IPriceLine[]>([]);
   const lastTime = useRef<number>(0);
   const fittedKey = useRef<string>('');
 
@@ -117,6 +120,7 @@ export default function PriceChart({ data, live, analysis, show, showLevels, vie
       charts.current = [];
       s.current = {};
       priceLines.current = [];
+      demoLines.current = [];
     };
   }, []);
 
@@ -194,6 +198,25 @@ export default function PriceChart({ data, live, analysis, show, showLevels, vie
       add(analysis.trade.take_profit, COLORS.up, 'TP', LineStyle.Solid, 2);
     }
   }, [analysis, data, showLevels]);
+
+  // Открытые демо-позиции по текущей паре
+  const demoKey = demoPositions.map((p) => `${p.id}:${p.stopLoss}:${p.takeProfit}`).join('|');
+  useEffect(() => {
+    const candle = s.current.candle;
+    if (!candle) return;
+    demoLines.current.forEach((l) => candle.removePriceLine(l));
+    demoLines.current = [];
+    const add = (price: number, color: string, title: string, style: LineStyle) =>
+      demoLines.current.push(candle.createPriceLine({ price, color, title, lineStyle: style, lineWidth: 2, axisLabelVisible: true }));
+    for (const p of demoPositions) {
+      add(p.entry, p.side === 'LONG' ? '#16c784' : '#ea3943', `Демо ${p.side}`, LineStyle.Solid);
+      if (p.stopLoss !== null) add(p.stopLoss, '#ea3943', 'Демо SL', LineStyle.LargeDashed);
+      if (p.takeProfit !== null) add(p.takeProfit, '#16c784', 'Демо TP', LineStyle.LargeDashed);
+      const liq = liquidationPrice(p);
+      if (liq !== null) add(liq, '#f0b90b', 'Ликв.', LineStyle.SparseDotted);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoKey, data]);
 
   return (
     <div className="flex flex-col h-full min-h-0">
